@@ -15,7 +15,7 @@ struct ShelfTab: View {
                 EmptyState(symbol: "tray.and.arrow.down.fill",
                            title: isTargeted ? "Let go to keep it here" : "Drop files on the notch",
                            subtitle: "Keep them handy, drag them out anywhere, or AirDrop them.")
-                    .symbolEffect(.bounce, value: isTargeted)
+                    .symbolBounce(value: isTargeted)
             }
         } else {
             HStack(spacing: 14) {
@@ -128,7 +128,7 @@ struct ClipboardTab: View {
         if store.items.isEmpty {
             EmptyState(symbol: "list.clipboard",
                        title: "Nothing copied yet",
-                       subtitle: "Text you copy shows up here. Passwords are skipped.")
+                       subtitle: "Text and images you copy show up here. Passwords are skipped.")
         } else {
             VStack(alignment: .leading, spacing: 8) {
                 HStack {
@@ -173,10 +173,14 @@ struct ClipRow: View {
     var body: some View {
         Button(action: onCopy) {
             HStack(spacing: 10) {
-                Image(systemName: item.isLink ? "link" : "text.alignleft")
-                    .font(.system(size: 11, weight: .semibold))
-                    .foregroundStyle(item.isLink ? Color.cyan : Color.white.opacity(0.5))
-                    .frame(width: 16)
+                if item.isImage {
+                    ClipThumbnail(url: item.imageURL)
+                } else {
+                    Image(systemName: item.isLink ? "link" : "text.alignleft")
+                        .font(.system(size: 11, weight: .semibold))
+                        .foregroundStyle(item.isLink ? Color.cyan : Color.white.opacity(0.5))
+                        .frame(width: 16)
+                }
                 Text(item.preview)
                     .font(.system(size: 12.5))
                     .lineLimit(1)
@@ -200,6 +204,11 @@ struct ClipRow: View {
         }
         .buttonStyle(.plain)
         .onHover { hover = $0 }
+        .onDrag {
+            // Images drag out as files, into any app.
+            if let url = item.imageURL, let provider = NSItemProvider(contentsOf: url) { return provider }
+            return NSItemProvider(object: item.text as NSString)
+        }
         .contextMenu { Button("Delete", action: onRemove) }
         .animation(.spring(response: 0.3), value: copied)
     }
@@ -356,5 +365,42 @@ struct NotesTab: View {
             }
         }
         .background(RoundedRectangle(cornerRadius: 16, style: .continuous).fill(.white.opacity(0.06)))
+    }
+}
+
+/// A copied image in the clipboard list, loaded once and kept small.
+struct ClipThumbnail: View {
+    let url: URL?
+    @State private var image: NSImage?
+
+    var body: some View {
+        Group {
+            if let image {
+                Image(nsImage: image).resizable().aspectRatio(contentMode: .fill)
+            } else {
+                Image(systemName: "photo").font(.system(size: 11)).foregroundStyle(.white.opacity(0.5))
+            }
+        }
+        .frame(width: 34, height: 22)
+        .clipShape(RoundedRectangle(cornerRadius: 4, style: .continuous))
+        .overlay(RoundedRectangle(cornerRadius: 4, style: .continuous).strokeBorder(.white.opacity(0.15), lineWidth: 0.5))
+        .task(id: url) { image = await Self.thumbnail(url) }
+    }
+
+    private static let cache = NSCache<NSURL, NSImage>()
+
+    private static func thumbnail(_ url: URL?) async -> NSImage? {
+        guard let url else { return nil }
+        if let hit = cache.object(forKey: url as NSURL) { return hit }
+        let made: NSImage? = await Task.detached(priority: .utility) {
+            guard let source = CGImageSourceCreateWithURL(url as CFURL, nil),
+                  let cg = CGImageSourceCreateThumbnailAtIndex(source, 0, [
+                      kCGImageSourceCreateThumbnailFromImageAlways: true,
+                      kCGImageSourceThumbnailMaxPixelSize: 96,
+                  ] as CFDictionary) else { return nil }
+            return NSImage(cgImage: cg, size: NSSize(width: cg.width, height: cg.height))
+        }.value
+        if let made { cache.setObject(made, forKey: url as NSURL) }
+        return made
     }
 }

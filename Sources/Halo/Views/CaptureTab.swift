@@ -197,7 +197,7 @@ struct RecordButton: View {
             ZStack {
                 Circle().strokeBorder(.white.opacity(0.85), lineWidth: 3)
                 RoundedRectangle(cornerRadius: isRecording ? 5 : 22, style: .continuous)
-                    .fill(LinearGradient(colors: [color, color.mix(with: .orange, by: 0.3)],
+                    .fill(LinearGradient(colors: [color, color.blend(.orange, 0.3)],
                                          startPoint: .topLeading, endPoint: .bottomTrailing))
                     .frame(width: isRecording ? 20 : 42, height: isRecording ? 20 : 42)
             }

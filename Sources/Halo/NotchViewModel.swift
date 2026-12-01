@@ -70,9 +70,30 @@ enum NotchStyle: String, CaseIterable {
     }
 }
 
+/// How big the open notch and its cards are. Everything shrinks together, so layouts stay the same.
+enum PanelSize: String, CaseIterable {
+    case small, medium, large
+
+    var label: String {
+        switch self {
+        case .small: return "Small"
+        case .medium: return "Medium"
+        case .large: return "Large"
+        }
+    }
+
+    var scale: CGFloat {
+        switch self {
+        case .small: return 0.8
+        case .medium: return 0.9
+        case .large: return 1
+        }
+    }
+}
+
 /// What the closed notch shows on its "ears".
 enum LiveActivity: Equatable {
-    case none, charging, timer, music, recording, hud, notice
+    case none, charging, timer, music, recording, hud, notice, call
 }
 
 /// Volume / brightness level shown in the closed notch for a moment.
@@ -121,7 +142,10 @@ struct NotchBanner: Identifiable, Equatable {
 
     var id = UUID()
     let kind: Kind
-    let size: CGSize
+    /// Laid out at this size, then shown at `size` (the panel size setting).
+    let designSize: CGSize
+    let scale: CGFloat
+    var size: CGSize { CGSize(width: designSize.width * scale, height: designSize.height * scale) }
 
     static func == (a: NotchBanner, b: NotchBanner) -> Bool { a.id == b.id }
 
@@ -150,6 +174,9 @@ final class NotchViewModel: ObservableObject {
     @Published var style: NotchStyle {
         didSet { UserDefaults.standard.set(style.rawValue, forKey: "halo.style") }
     }
+    @Published var panelSize: PanelSize {
+        didSet { UserDefaults.standard.set(panelSize.rawValue, forKey: "halo.size") }
+    }
     @Published private(set) var banner: NotchBanner?
     @Published private(set) var hud: HUDState?
     @Published private(set) var notice: Notice?
@@ -164,8 +191,21 @@ final class NotchViewModel: ObservableObject {
     }
     @Published var meetingAlerts: Bool { didSet { UserDefaults.standard.set(meetingAlerts, forKey: "halo.meetings") } }
     @Published var deviceBanners: Bool { didSet { UserDefaults.standard.set(deviceBanners, forKey: "halo.devices") } }
+    @Published var callActivity: Bool {
+        didSet {
+            UserDefaults.standard.set(callActivity, forKey: "halo.calls")
+            calls.isEnabled = callActivity
+        }
+    }
 
-    let openSize = CGSize(width: 800, height: 272)
+    /// The open notch is laid out at this size, then shrunk to `openSize`.
+    static let designOpenSize = CGSize(width: 800, height: 272)
+    var scale: CGFloat { panelSize.scale }
+    var openSize: CGSize {
+        CGSize(width: Self.designOpenSize.width * scale, height: Self.designOpenSize.height * scale)
+    }
+    /// The hardware notch in the open panel's own (unshrunk) points, so content clears it exactly.
+    var designNotch: CGSize { CGSize(width: notchSize.width / scale, height: notchSize.height / scale) }
 
     let media = MediaController()
     let calendar = CalendarStore()
@@ -183,6 +223,7 @@ final class NotchViewModel: ObservableObject {
     let colorPicker = ColorPicker()
     let badges = BadgeWatcher()
     let hudMonitor = HUDMonitor()
+    let calls = CallMonitor()
 
     /// Set by the controller while the mouse is over a banner, so it stays.
     var bannerHovered = false
@@ -195,10 +236,12 @@ final class NotchViewModel: ObservableObject {
         self.notchSize = notchSize
         let d = UserDefaults.standard
         style = NotchStyle(rawValue: d.string(forKey: "halo.style") ?? "") ?? .aurora
+        panelSize = PanelSize(rawValue: d.string(forKey: "halo.size") ?? "") ?? .small
         hudEnabled = d.object(forKey: "halo.hud") as? Bool ?? true
         glowEnabled = d.bool(forKey: "halo.glow")
         meetingAlerts = d.object(forKey: "halo.meetings") as? Bool ?? true
         deviceBanners = d.object(forKey: "halo.devices") as? Bool ?? true
+        callActivity = d.object(forKey: "halo.calls") as? Bool ?? true
 
         // The closed notch and the background depend on these, so re-render when they change.
         let forward: (()) -> Void = { [weak self] _ in self?.objectWillChange.send() }
@@ -207,10 +250,17 @@ final class NotchViewModel: ObservableObject {
         timer.objectWillChange.sink(receiveValue: forward).store(in: &bag)
         capture.objectWillChange.sink(receiveValue: forward).store(in: &bag)
         colorPicker.objectWillChange.sink(receiveValue: forward).store(in: &bag)
+        calls.objectWillChange.sink(receiveValue: forward).store(in: &bag)
+        calls.isEnabled = callActivity
+        calls.isOwnMeterRunning = { [weak meter] in meter?.isRunning ?? false }
 
         badges.isEnabled = glowEnabled
-        if let place = weather.place { prayers.update(lat: place.lat, lon: place.lon) }
-        weather.onPlaceChange = { [weak self] place in self?.prayers.update(lat: place.lat, lon: place.lon) }
+        if let place = weather.place {
+            prayers.update(lat: place.lat, lon: place.lon, country: place.country, name: place.name)
+        }
+        weather.onPlaceChange = { [weak self] place in
+            self?.prayers.update(lat: place.lat, lon: place.lon, country: place.country, name: place.name)
+        }
         audio.onDefaultInputChange = { [weak self] in self?.meter.restartIfRunning() }
     }
 
@@ -218,6 +268,7 @@ final class NotchViewModel: ObservableObject {
         if capture.isBusy { return .recording }
         if hud != nil { return .hud }
         if notice != nil { return .notice }
+        if calls.call != nil { return .call }
         if battery.showChargingBadge { return .charging }
         if timer.isActive { return .timer }
         if media.isPlaying && media.hasTrack { return .music }
@@ -241,6 +292,7 @@ final class NotchViewModel: ObservableObject {
         case .music: return media.accent
         case .notice: return notice?.color
         case .recording: return .red
+        case .call: return .green
         default: return nil
         }
     }
@@ -260,12 +312,12 @@ final class NotchViewModel: ObservableObject {
         return collapsedSize
     }
     var topRadius: CGFloat { isExpanded ? Self.openTopRadius : Self.closedTopRadius }
-    var bottomRadius: CGFloat { isExpanded ? 34 : 11 }
+    var bottomRadius: CGFloat { isExpanded ? 34 * scale : 11 }
 
     // MARK: Banners
 
     func showBanner(_ kind: NotchBanner.Kind, duration: TimeInterval?) {
-        let new = NotchBanner(kind: kind, size: bannerSize(for: kind))
+        let new = NotchBanner(kind: kind, designSize: bannerSize(for: kind), scale: scale)
         banner = new
         bannerWork?.cancel()
         if let duration { scheduleBannerDismiss(new.id, after: duration) }
@@ -274,7 +326,7 @@ final class NotchViewModel: ObservableObject {
     /// Swaps the content of the banner on screen (e.g. AirPods battery arrived) without restarting it.
     func updateBanner(_ id: UUID, kind: NotchBanner.Kind) {
         guard let current = banner, current.id == id else { return }
-        banner = NotchBanner(id: id, kind: kind, size: current.size)
+        banner = NotchBanner(id: id, kind: kind, designSize: current.designSize, scale: current.scale)
     }
 
     func dismissBanner() {
@@ -299,7 +351,7 @@ final class NotchViewModel: ObservableObject {
     }
 
     private func bannerSize(for kind: NotchBanner.Kind) -> CGSize {
-        let h = notchSize.height
+        let h = designNotch.height
         switch kind {
         case .device: return CGSize(width: 460, height: h + 92)
         case .meeting: return CGSize(width: 520, height: h + 100)

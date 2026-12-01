@@ -57,7 +57,7 @@ struct ControlButton: View {
         Button(action: action) {
             Image(systemName: symbol)
                 .font(.system(size: size, weight: .semibold))
-                .contentTransition(.symbolEffect(.replace))
+                .symbolReplace()
                 .frame(width: size + 18, height: size + 14)
                 .background(Circle().fill(.white.opacity(hover ? 0.13 : 0)))
                 .contentShape(Circle())
@@ -85,7 +85,7 @@ struct PillButton: View {
                 .frame(height: 30)
                 .background {
                     Capsule().fill(prominent
-                        ? AnyShapeStyle(LinearGradient(colors: [tint, tint.mix(with: .pink, by: 0.35)],
+                        ? AnyShapeStyle(LinearGradient(colors: [tint, tint.blend(.pink, 0.35)],
                                                        startPoint: .topLeading, endPoint: .bottomTrailing))
                         : AnyShapeStyle(Color.white.opacity(hover ? 0.18 : 0.11)))
                 }
@@ -175,7 +175,7 @@ struct PlayButton: View {
                     .font(.system(size: 20, weight: .bold))
                     .foregroundStyle(.white)
                     .shadow(color: .black.opacity(0.3), radius: 2)
-                    .contentTransition(.symbolEffect(.replace))
+                    .symbolReplace()
                     .offset(x: isPlaying ? 0 : 1.5)
             }
             .frame(width: 48, height: 48)
@@ -205,7 +205,7 @@ struct IconToggle: View {
                     .font(.system(size: size, weight: .bold))
                     .foregroundStyle(isOn ? tint : Color.white.opacity(hover ? 0.9 : 0.55))
                     .shadow(color: isOn ? tint.opacity(0.8) : .clear, radius: 6)
-                    .contentTransition(.symbolEffect(.replace))
+                    .symbolReplace()
                 Circle().fill(isOn ? tint : .clear).frame(width: 4, height: 4)
             }
             .frame(width: size + 18, height: size + 18)
@@ -262,6 +262,23 @@ struct RecordingClock: View {
             Text(String(format: "%d:%02d", s / 60, s % 60))
                 .font(.system(size: size, weight: .bold, design: .rounded).monospacedDigit())
                 .foregroundStyle(.red)
+        }
+    }
+}
+
+/// How long a call has lasted, in the closed notch.
+struct CallClock: View {
+    let since: Date
+
+    var body: some View {
+        TimelineView(.periodic(from: .now, by: 1)) { context in
+            let s = max(0, Int(context.date.timeIntervalSince(since)))
+            Text(s >= 3600 ? String(format: "%d:%02d:%02d", s / 3600, s / 60 % 60, s % 60)
+                           : String(format: "%d:%02d", s / 60, s % 60))
+                .font(.system(size: 12, weight: .bold, design: .rounded).monospacedDigit())
+                .foregroundStyle(.green)
+                .lineLimit(1)
+                .minimumScaleFactor(0.7)
         }
     }
 }

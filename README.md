@@ -12,7 +12,7 @@
 <p align="center">
   <a href="https://github.com/youssef-mohamed07/halo/releases/latest"><b>⬇︎ Download for Mac</b></a>
   &nbsp;·&nbsp; Free &amp; open source (MIT)
-  &nbsp;·&nbsp; macOS 26 Tahoe or later · Apple Silicon
+  &nbsp;·&nbsp; macOS 13 Ventura or later · Apple Silicon and Intel
 </p>
 
 <p align="center">
@@ -37,7 +37,7 @@ It's native SwiftUI with Liquid Glass, it runs entirely on your Mac, and it's fr
 ## Features
 
 ### 🎵 Now Playing
-Apple Music and Spotify, with the cover's colors painted across the notch. Drag the bar to seek, jump ±15 seconds, shuffle, repeat, set the volume, favorite the song (Music). While a song plays, the closed notch shows the cover and a little equalizer.
+Whatever is playing on your Mac, in any app that shows in Control Center: Music, Spotify, YouTube, Netflix or SoundCloud in Safari, Chrome, Arc or another browser, Podcasts, TV, VLC, IINA, QuickTime and more. The cover's colors are painted across the notch. Drag the bar to seek, jump ±15 seconds, play, pause and skip; the slider sets the app's volume (Music, Spotify) or the Mac's. Shuffle and repeat show when the app supports them, and you can favorite the song in Music. While something plays, the closed notch shows the cover and a little equalizer.
 
 ### 📊 System
 Live CPU, GPU and memory with graphs, battery health, cycles and watts, network speed, free disk, temperature, and the apps using the most CPU or RAM, with a quit button (hold ⌥ to force quit). Activity Monitor without opening Activity Monitor.
@@ -64,7 +64,7 @@ The date, the weather and your next events. For daily prayers, Halo **doesn't as
 
 <img src="docs/images/today-choose.png" alt="Choosing what Today shows">
 
-- **Islam:** the five prayer times calculated on your Mac (Egyptian Authority by default, 6 methods to choose from), the Hijri date, a countdown to Ramadan and the Eids, imsak and iftar times during Ramadan, and an ayah of the day.
+- **Islam:** the five prayer times calculated on your Mac with the method mosques use in your country (Egyptian Authority in Egypt, Umm al-Qura in Saudi Arabia, ISNA in North America…, 12 methods to choose from), minute-by-minute adjustments to match your mosque, the Hijri date (adjustable ±2 days for local moon sighting), a countdown to Ramadan and the Eids, imsak and iftar times during Ramadan, and an ayah of the day.
 - **Christianity:** the hours of the Coptic **Agpeya** (Prime follows sunrise and Vespers follows sunset), the Coptic date, the current fast with its day number (Nativity Fast, Great Lent, Apostles' Fast…), the next feast with a countdown (Christmas, Easter calculated every year, Theophany…), and a verse of the day in Arabic or English.
 - **None:** sunrise, sunset and a world clock.
 
@@ -83,7 +83,7 @@ A focus timer that shows on the closed notch, turns on Do Not Disturb while you 
 <img src="docs/images/timer.png" alt="Focus tab">
 
 ### 📋 Clipboard and 📝 Notes
-A history of the text you copy (password-manager entries are skipped), and a scratchpad that's always one hover away.
+A history of the text, links and images you copy (screenshots, "Copy Image" in a browser, Preview…). Click one to copy it again, or drag an image out into any app. Password-manager entries are skipped, and images stay on your Mac. Plus a scratchpad that's always one hover away.
 
 ### 🔔 Cards that come to you
 Without you opening anything, the notch drops down to tell you:
@@ -96,7 +96,7 @@ Click anywhere outside a card (or outside the open notch) and it closes right aw
 <img src="docs/images/cards.png" alt="AirPods, meeting and prayer cards">
 
 ### ✨ The closed notch is alive too
-It shows the song playing, a volume and brightness HUD, the focus timer, charging, recording, and it **glows in an app's color when that app gets a new notification** (for example, green for Messages).
+It shows the song or video playing, **who you're on a call with** (WhatsApp, FaceTime and iPhone calls, Zoom, Teams, Discord, Telegram, Slack, a Meet tab… with the call's length), a volume and brightness HUD, the focus timer, charging, recording, and it **glows in an app's color when that app gets a new notification** (for example, green for Messages).
 
 <img src="docs/images/live-activities.png" alt="Live activities on the closed notch">
 
@@ -112,7 +112,7 @@ It shows the song playing, a volume and brightness HUD, the focus timer, chargin
      ```
 4. Hover over the notch. That's it. To start it with your Mac, turn on **Launch at Login** from the `…` menu in the notch.
 
-No notch? Halo works on any Mac running macOS 26: it shows a virtual notch at the top center of the screen.
+No notch? Halo works on any Mac running macOS 13 Ventura or later, Apple Silicon or Intel: it shows a virtual notch at the top center of the screen.
 
 ## Permissions
 
@@ -120,7 +120,7 @@ Halo asks for each permission only when you first use the feature that needs it.
 
 | Permission | Used for |
 | --- | --- |
-| Automation (Music, Spotify, System Events) | Showing and controlling what's playing, Dark Mode, Dock and menu bar switches |
+| Automation (Music, Spotify, System Events) | Shuffle, repeat, volume and favorites in Music and Spotify; Dark Mode, Dock and menu bar switches |
 | Calendars | Your events and the meeting alert |
 | Location | Weather, prayer times and sunrise/sunset (or type your city instead) |
 | Bluetooth | The Bluetooth switch |
@@ -132,7 +132,7 @@ Halo asks for each permission only when you first use the feature that needs it.
 
 Everything runs on your Mac. No accounts, no analytics, no tracking. Halo only talks to the internet to:
 - get the weather from [Open-Meteo](https://open-meteo.com) (your coordinates are rounded to about 1 km), and
-- download Spotify cover art.
+- download Spotify cover art when Spotify doesn't share it with macOS.
 
 Prayer times, feasts, fasts and the verse of the day are all calculated or stored locally. Your clipboard, notes, shelf and stats never leave the Mac.
 
@@ -148,9 +148,10 @@ Prayer times, feasts, fasts and the verse of the day are all calculated or store
 ## Settings
 
 Click `…` in the open notch:
-- **Style:** Aurora (saturated, the default), Liquid Glass, or Midnight (solid black)
-- Volume & brightness HUD, notification glow, meeting alerts, AirPods card
-- **Faith & Prayers:** Islam, Christianity or None; alerts; for Islam the calculation method (Egyptian Authority, Muslim World League, Umm al-Qura, ISNA, Karachi, Dubai) and Hanafi Asr; for Christianity the verse language
+- **Style:** Aurora (saturated, the default), Liquid Glass (frosted glass before macOS 26), or Midnight (solid black)
+- **Size:** Small (the default), Medium or Large, for the open notch and its cards
+- Volume & brightness HUD, notification glow, meeting alerts, AirPods card, calls and microphone in use
+- **Faith & Prayers:** Islam, Christianity or None; alerts; for Islam the calculation method (automatic by country, or Egyptian Authority, Muslim World League, Umm al-Qura, ISNA, Karachi, Dubai, Kuwait, Qatar, Singapore, Diyanet, UOIF, Tehran), Hanafi Asr, minutes to add or remove per prayer, and the Hijri date adjustment; for Christianity the verse language
 - Launch at Login
 
 ## Focus and Do Not Disturb
@@ -164,7 +165,7 @@ Then turn on **Do Not Disturb while focusing** in the Focus tab.
 
 ## Build from source
 
-Requirements: macOS 26 and Xcode 26 or later.
+Requirements: Xcode 26 or later (the app itself runs on macOS 13 and later).
 
 ```bash
 git clone https://github.com/youssef-mohamed07/halo.git
@@ -172,7 +173,7 @@ cd halo
 ./scripts/build-app.sh --run
 ```
 
-This builds `build/Halo.app`, signs it locally and opens it. Rebuilding changes the local signature, so macOS asks for the permissions again.
+This builds `build/Halo.app` for Apple Silicon and Intel, signs it locally and opens it. Rebuilding changes the local signature, so macOS asks for the permissions again.
 
 The icon is drawn in code; to regenerate it:
 
@@ -197,14 +198,20 @@ Sources/Halo/
   Services/               music, system stats, controls, capture, audio devices, weather,
                           prayer times, color picker, converter, clipboard, shelf, focus…
   Views/                  the notch, each tab, the cards
+Helpers/NowPlaying/       the Now Playing reader (see below)
 scripts/                  build, icon, dev helpers
 ```
+
+### How Now Playing reads every app
+
+Since macOS 15.4, only Apple's own programs may read what the system is playing. Halo ships a small library (`Helpers/NowPlaying/HaloNowPlaying.m`) that it hands to `/usr/bin/perl`, which is one of Apple's programs: perl loads it, and it streams what's playing back to Halo as JSON lines and passes play, pause, skip and seek the other way. It quits as soon as Halo does. The same path works on every macOS version Halo supports. If it ever can't run, Halo falls back to Music and Spotify through AppleScript.
 
 ## Troubleshooting
 
 - **macOS asks for permissions again after an update.** Expected: Halo is signed locally, not with an Apple developer certificate.
 - **Bluetooth shows "Unavailable".** Allow Bluetooth for Halo in System Settings › Privacy & Security › Bluetooth.
-- **Nothing shows in Now Playing.** Halo supports Apple Music and Spotify. Browsers (YouTube, etc.) aren't supported yet.
+- **Nothing shows in Now Playing.** Check that the app shows in Control Center's Now Playing; if it does, quit and reopen Halo. (Some web players only appear once the video has started.)
+- **A prayer time is a minute or two off from your mosque.** Pick the method your mosque uses under `…` › Faith & Prayers, or add or remove minutes for that prayer under Adjust Minutes.
 - **The color picker shows the system magnifier instead of the live one.** Allow Screen Recording for Halo, then quit and reopen it.
 
 ## Contributing

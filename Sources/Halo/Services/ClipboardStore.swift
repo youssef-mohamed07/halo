@@ -1,9 +1,18 @@
 import AppKit
+import CryptoKit
 
 struct ClipItem: Identifiable, Codable, Equatable {
     var id = UUID()
     let text: String
     let date: Date
+    /// A copied image: its PNG file in Application Support/Halo/Clipboard.
+    var imageFile: String?
+    var imageHash: String?
+    var imageWidth: Int?
+    var imageHeight: Int?
+
+    var isImage: Bool { imageFile != nil }
+    var imageURL: URL? { imageFile.map { ClipboardStore.folder.appendingPathComponent($0) } }
 
     var isLink: Bool {
         guard let url = URL(string: text.trimmingCharacters(in: .whitespacesAndNewlines)) else { return false }
@@ -11,13 +20,18 @@ struct ClipItem: Identifiable, Codable, Equatable {
     }
 
     var preview: String {
-        text.trimmingCharacters(in: .whitespacesAndNewlines)
+        if isImage {
+            guard let w = imageWidth, let h = imageHeight else { return "Image" }
+            return "Image · \(w) × \(h)"
+        }
+        return text.trimmingCharacters(in: .whitespacesAndNewlines)
             .components(separatedBy: .newlines)
             .joined(separator: " ")
     }
 }
 
-/// Text clipboard history. Skips anything a password manager marks as concealed.
+/// Clipboard history: text, links and images (screenshots, "Copy Image" in a browser, Preview…).
+/// Skips anything a password manager marks as concealed. Images are kept as PNG files on the Mac.
 @MainActor
 final class ClipboardStore: ObservableObject {
     @Published private(set) var items: [ClipItem] = []
@@ -25,6 +39,13 @@ final class ClipboardStore: ObservableObject {
     private var timer: Timer?
     private let key = "halo.clipboard"
     private let limit = 40
+    /// Bigger images (a 6K screenshot as TIFF) are skipped.
+    private let maxImageBytes = 40_000_000
+    nonisolated static let folder: URL = {
+        let support = FileManager.default.urls(for: .applicationSupportDirectory, in: .userDomainMask).first
+            ?? URL(fileURLWithPath: NSTemporaryDirectory())
+        return support.appendingPathComponent("Halo/Clipboard", isDirectory: true)
+    }()
     private let skipTypes: Set<String> = [
         "org.nspasteboard.ConcealedType",
         "org.nspasteboard.TransientType",
@@ -46,32 +67,92 @@ final class ClipboardStore: ObservableObject {
         let pb = NSPasteboard.general
         guard pb.changeCount != lastChange else { return }
         lastChange = pb.changeCount
-        if let types = pb.types, types.contains(where: { skipTypes.contains($0.rawValue) }) { return }
-        guard let text = pb.string(forType: .string),
-              !text.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty else { return }
-        items.removeAll { $0.text == text }
-        items.insert(ClipItem(text: text, date: Date()), at: 0)
-        if items.count > limit { items.removeLast(items.count - limit) }
+        let types = pb.types ?? []
+        if types.contains(where: { skipTypes.contains($0.rawValue) }) { return }
+        let text = pb.string(forType: .string)?.trimmingCharacters(in: .whitespacesAndNewlines) ?? ""
+        // An image, unless real text came with it (cells from Numbers or Excel also carry a picture of
+        // themselves) or it's a file copied in Finder (its icon). A link next to an image is the image's address.
+        let hasImage = types.contains(.png) || types.contains(.tiff)
+        let isFile = types.contains(.fileURL)
+        if hasImage, !isFile, text.isEmpty || Self.isLink(text), addImage(from: pb) { return }
+        guard !text.isEmpty, let full = pb.string(forType: .string) else { return }
+        items.removeAll { $0.text == full && !$0.isImage }
+        insert(ClipItem(text: full, date: Date()))
+    }
+
+    private static func isLink(_ text: String) -> Bool {
+        guard !text.contains(where: \.isWhitespace), let url = URL(string: text) else { return false }
+        return url.scheme == "http" || url.scheme == "https" || url.scheme == "file"
+    }
+
+    /// Saves the image on the pasteboard as PNG. False when there's none to read.
+    private func addImage(from pb: NSPasteboard) -> Bool {
+        let raw = pb.data(forType: .png) ?? pb.data(forType: .tiff)
+        guard let raw, raw.count <= maxImageBytes, let rep = NSBitmapImageRep(data: raw) else { return false }
+        let png = pb.data(forType: .png) ?? rep.representation(using: .png, properties: [:])
+        guard let png else { return false }
+        let hash = SHA256.hash(data: png).prefix(12).map { String(format: "%02x", $0) }.joined()
+        if let same = items.first(where: { $0.imageHash == hash }) {
+            // Copied again: move it to the top.
+            items.removeAll { $0.id == same.id }
+            insert(ClipItem(text: "", date: Date(), imageFile: same.imageFile, imageHash: hash,
+                            imageWidth: same.imageWidth, imageHeight: same.imageHeight))
+            return true
+        }
+        let name = "\(hash).png"
+        do {
+            try FileManager.default.createDirectory(at: Self.folder, withIntermediateDirectories: true)
+            try png.write(to: Self.folder.appendingPathComponent(name), options: .atomic)
+        } catch {
+            return false
+        }
+        insert(ClipItem(text: "", date: Date(), imageFile: name, imageHash: hash,
+                        imageWidth: rep.pixelsWide, imageHeight: rep.pixelsHigh))
+        return true
+    }
+
+    private func insert(_ item: ClipItem) {
+        items.insert(item, at: 0)
+        if items.count > limit {
+            let dropped = items[limit...]
+            items.removeLast(items.count - limit)
+            dropped.forEach(deleteFileIfUnused)
+        }
         save()
+    }
+
+    private func deleteFileIfUnused(_ item: ClipItem) {
+        guard let file = item.imageFile, !items.contains(where: { $0.imageFile == file }) else { return }
+        try? FileManager.default.removeItem(at: Self.folder.appendingPathComponent(file))
     }
 
     func copy(_ item: ClipItem) {
         let pb = NSPasteboard.general
         pb.clearContents()
-        pb.setString(item.text, forType: .string)
+        if let url = item.imageURL, let png = try? Data(contentsOf: url) {
+            pb.declareTypes([.png, .tiff], owner: nil)
+            pb.setData(png, forType: .png)
+            if let tiff = NSImage(data: png)?.tiffRepresentation { pb.setData(tiff, forType: .tiff) }
+        } else {
+            pb.setString(item.text, forType: .string)
+        }
         lastChange = pb.changeCount
         items.removeAll { $0.id == item.id }
-        items.insert(ClipItem(text: item.text, date: Date()), at: 0)
+        items.insert(ClipItem(text: item.text, date: Date(), imageFile: item.imageFile, imageHash: item.imageHash,
+                              imageWidth: item.imageWidth, imageHeight: item.imageHeight), at: 0)
         save()
     }
 
     func remove(_ item: ClipItem) {
         items.removeAll { $0.id == item.id }
+        deleteFileIfUnused(item)
         save()
     }
 
     func clear() {
+        let old = items
         items = []
+        old.forEach(deleteFileIfUnused)
         save()
     }
 

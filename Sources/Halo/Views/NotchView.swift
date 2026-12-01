@@ -15,6 +15,10 @@ struct NotchView: View {
 
             if vm.isOpen {
                 OpenNotchContent(vm: vm)
+                    .frame(width: NotchViewModel.designOpenSize.width, height: NotchViewModel.designOpenSize.height,
+                           alignment: .top)
+                    .scaleEffect(vm.scale, anchor: .top)
+                    .frame(width: vm.openSize.width, height: vm.openSize.height, alignment: .top)
                     .padding(.horizontal, vm.topRadius)
                     .transition(.asymmetric(
                         insertion: .opacity
@@ -23,6 +27,9 @@ struct NotchView: View {
                         removal: .opacity.animation(.easeOut(duration: 0.1))))
             } else if let banner = vm.banner {
                 BannerView(vm: vm, banner: banner, onTap: { onBannerTap(banner) })
+                    .frame(width: banner.designSize.width, height: banner.designSize.height, alignment: .top)
+                    .scaleEffect(banner.scale, anchor: .top)
+                    .frame(width: banner.size.width, height: banner.size.height, alignment: .top)
                     .padding(.horizontal, vm.topRadius)
                     .id(banner.id)
                     .transition(.asymmetric(
@@ -72,7 +79,7 @@ struct NotchBackground: View {
                 }
                 Rectangle()
                     .fill(.clear)
-                    .glassEffect(.regular.tint(.black.opacity(vm.style == .aurora ? 0.28 : 0.55)), in: shape)
+                    .haloGlass(tint: .black.opacity(vm.style == .aurora ? 0.28 : 0.55), in: shape)
                 // A second dark layer keeps text readable over white windows.
                 shape.fill(LinearGradient(colors: [.black.opacity(0.35), .black.opacity(vm.style == .aurora ? 0.05 : 0.15)],
                                           startPoint: .top, endPoint: .bottom))
@@ -120,15 +127,29 @@ struct CollapsedNotchContent: View {
             Image(systemName: "bolt.fill")
                 .font(.system(size: 12, weight: .bold))
                 .foregroundStyle(.green)
-                .symbolEffect(.pulse)
+                .symbolPulse()
         case .recording:
             RecordingDot()
+        case .call:
+            if let call = vm.calls.call {
+                ZStack(alignment: .bottomTrailing) {
+                    if let icon = call.icon {
+                        Image(nsImage: icon).resizable().frame(width: 20, height: 20)
+                    } else {
+                        Image(systemName: "mic.fill").font(.system(size: 12, weight: .bold)).foregroundStyle(.green)
+                    }
+                    Circle().fill(.green).frame(width: 7, height: 7)
+                        .overlay(Circle().stroke(.black, lineWidth: 1.5))
+                        .offset(x: 2, y: 2)
+                }
+                .help("\(call.name) is using the microphone")
+            }
         case .hud:
             if let hud = vm.hud {
                 Image(systemName: hud.symbol)
                     .font(.system(size: 12.5, weight: .bold))
                     .foregroundStyle(.white)
-                    .contentTransition(.symbolEffect(.replace))
+                    .symbolReplace()
             }
         case .notice:
             if let notice = vm.notice {
@@ -139,7 +160,7 @@ struct CollapsedNotchContent: View {
                         Image(systemName: "bell.fill").foregroundStyle(notice.color)
                     }
                 }
-                .symbolEffect(.bounce, value: notice.id)
+                .symbolBounce(value: notice.id)
             }
         case .none:
             EmptyView()
@@ -160,6 +181,10 @@ struct CollapsedNotchContent: View {
             Text("\(vm.battery.level)%")
                 .font(.system(size: 12, weight: .semibold, design: .rounded).monospacedDigit())
                 .foregroundStyle(.green)
+        case .call:
+            if let call = vm.calls.call {
+                CallClock(since: call.since)
+            }
         case .recording:
             if let n = vm.capture.countdown {
                 Text("\(n)")
@@ -214,10 +239,11 @@ struct OpenNotchContent: View {
     @Namespace private var tabNamespace
 
     var body: some View {
-        let side = (vm.openSize.width - vm.notchSize.width) / 2
+        let notch = vm.designNotch
+        let side = (NotchViewModel.designOpenSize.width - notch.width) / 2
         VStack(spacing: 0) {
             HStack(spacing: 0) {
-                HStack(spacing: 2) {
+                HStack(spacing: 1) {
                     ForEach(NotchTab.allCases) { tab in
                         TabButton(tab: tab, selected: $vm.tab, namespace: tabNamespace)
                     }
@@ -225,7 +251,7 @@ struct OpenNotchContent: View {
                 .padding(.leading, 14)
                 .frame(width: side, alignment: .leading)
 
-                Color.clear.frame(width: vm.notchSize.width)
+                Color.clear.frame(width: notch.width)
 
                 HStack(spacing: 12) {
                     BatteryBadge(battery: vm.battery)
@@ -234,7 +260,7 @@ struct OpenNotchContent: View {
                 .padding(.trailing, 16)
                 .frame(width: side, alignment: .trailing)
             }
-            .frame(height: vm.notchSize.height)
+            .frame(height: notch.height)
 
             Group {
                 switch vm.tab {
@@ -250,7 +276,7 @@ struct OpenNotchContent: View {
                 }
             }
             .id(vm.tab)
-            .transition(.blurReplace)
+            .blurReplaceTransition()
             .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .top)
             .padding(.horizontal, 22)
             .padding(.top, 12)
@@ -284,7 +310,7 @@ struct TabButton: View {
                     .font(.system(size: 12, weight: .semibold))
                     .foregroundStyle(selected == tab ? Color.white : (hover ? tab.accent : Color.white.opacity(0.55)))
             }
-            .frame(width: 30, height: 22)
+            .frame(width: 28, height: 22)
             .contentShape(Capsule())
         }
         .buttonStyle(.plain)
@@ -320,11 +346,15 @@ struct SettingsMenu: View {
                 ForEach(NotchStyle.allCases, id: \.self) { Text($0.label).tag($0) }
             }
             .pickerStyle(.inline)
+            Picker("Size", selection: $vm.panelSize) {
+                ForEach(PanelSize.allCases, id: \.self) { Text($0.label).tag($0) }
+            }
             Divider()
             Toggle("Volume & Brightness HUD", isOn: $vm.hudEnabled)
             Toggle("Glow on New Notifications", isOn: $vm.glowEnabled)
             Toggle("Meeting Alerts", isOn: $vm.meetingAlerts)
             Toggle("AirPods & Headphones Card", isOn: $vm.deviceBanners)
+            Toggle("Calls & Microphone in Use", isOn: $vm.callActivity)
             Menu("Faith & Prayers") {
                 FaithSettings(prayers: vm.prayers)
             }
@@ -357,6 +387,8 @@ struct SettingsMenu: View {
 struct FaithSettings: View {
     @ObservedObject var prayers: PrayerStore
 
+    static func minutes(_ n: Int) -> String { n == 0 ? "on time" : "\(n > 0 ? "+" : "−")\(abs(n)) min" }
+
     var body: some View {
         Picker("Show", selection: Binding(get: { prayers.faith }, set: { prayers.choose($0) })) {
             ForEach(Faith.allCases) { Text($0.label).tag($0) }
@@ -367,10 +399,37 @@ struct FaithSettings: View {
             Toggle("Alert at Prayer Time", isOn: $prayers.alertsEnabled)
         }
         if prayers.faith == .islam {
-            Picker("Calculation Method", selection: $prayers.method) {
-                ForEach(PrayerMethod.allCases) { Text($0.label).tag($0) }
+            Picker("Calculation Method", selection: Binding(
+                get: { prayers.automaticMethod ? nil : prayers.method },
+                set: { choice in
+                    if let choice {
+                        prayers.method = choice
+                        prayers.automaticMethod = false
+                    } else {
+                        prayers.automaticMethod = true
+                    }
+                })) {
+                Text("Automatic · \(prayers.recommendedMethod.label)").tag(PrayerMethod?.none)
+                Divider()
+                ForEach(PrayerMethod.allCases) { Text($0.label).tag(PrayerMethod?.some($0)) }
             }
             Toggle("Hanafi Asr", isOn: $prayers.hanafi)
+            Menu("Adjust Minutes") {
+                ForEach(PrayerStore.adjustable, id: \.self) { name in
+                    Picker("\(name)  \(Self.minutes(prayers.offset(for: name)))", selection: Binding(
+                        get: { prayers.offset(for: name) },
+                        set: { prayers.setOffset($0, for: name) })) {
+                        ForEach(Array(-10...10), id: \.self) { Text(Self.minutes($0)).tag($0) }
+                    }
+                }
+                Divider()
+                Button("Reset All") { prayers.offsets = [:] }
+            }
+            Picker("Hijri Date", selection: $prayers.hijriOffset) {
+                ForEach(Array(-2...2), id: \.self) { n in
+                    Text(n == 0 ? "Umm al-Qura" : "\(n > 0 ? "+" : "−")\(abs(n)) day\(abs(n) == 1 ? "" : "s")").tag(n)
+                }
+            }
         }
         if prayers.faith == .christianity {
             Toggle("Verse of the Day in Arabic", isOn: $prayers.verseInArabic)

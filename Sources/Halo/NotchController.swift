@@ -237,7 +237,7 @@ final class NotchController {
         case "demo-data":
             vm.media.loadDemo()
             vm.weather.loadDemo()
-            vm.prayers.update(lat: 30.0444, lon: 31.2357)
+            vm.prayers.update(lat: 30.0444, lon: 31.2357, country: "EG", name: "Cairo")
             vm.calendar.loadDemo()
             vm.timer.loadDemo()
             vm.colorPicker.loadDemo()

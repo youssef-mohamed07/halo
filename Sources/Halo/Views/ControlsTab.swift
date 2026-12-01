@@ -87,7 +87,7 @@ struct ToggleTile: View {
                     Image(systemName: symbol)
                         .font(.system(size: 13, weight: .bold))
                         .foregroundStyle(isOn ? colors[0] : Color.white.opacity(0.8))
-                        .symbolEffect(.bounce, value: isOn)
+                        .symbolBounce(value: isOn)
                 }
                 .frame(width: 30, height: 30)
                 VStack(alignment: .leading, spacing: 1) {
@@ -142,7 +142,7 @@ struct ControlSlider: View {
                 Image(systemName: symbol)
                     .font(.system(size: 13, weight: .bold))
                     .foregroundStyle(.white)
-                    .contentTransition(.symbolEffect(.replace))
+                    .symbolReplace()
                     .frame(width: 34, height: 34)
                     .background(Circle().fill(LinearGradient(colors: colors, startPoint: .topLeading, endPoint: .bottomTrailing)))
                     .shadow(color: colors[0].opacity(0.6), radius: 6)

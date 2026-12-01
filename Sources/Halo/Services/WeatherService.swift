@@ -8,6 +8,8 @@ final class WeatherService: NSObject, ObservableObject, CLLocationManagerDelegat
         var name: String
         var lat: Double
         var lon: Double
+        /// ISO country code ("EG"), for the prayer method mosques use there.
+        var country: String?
     }
 
     enum Status { case idle, loading, ready, needsCity, failed }
@@ -70,7 +72,8 @@ final class WeatherService: NSObject, ObservableObject, CLLocationManagerDelegat
                         self.status = .needsCity
                         return
                     }
-                    self.use(Place(name: first["name"] as? String ?? trimmed, lat: lat, lon: lon))
+                    self.use(Place(name: first["name"] as? String ?? trimmed, lat: lat, lon: lon,
+                                   country: first["country_code"] as? String))
                 }
             }
         }.resume()
@@ -122,7 +125,7 @@ final class WeatherService: NSObject, ObservableObject, CLLocationManagerDelegat
 
     /// Sample weather for screenshots; not saved.
     func loadDemo() {
-        place = Place(name: "Cairo", lat: 30.0444, lon: 31.2357)
+        place = Place(name: "Cairo", lat: 30.0444, lon: 31.2357, country: "EG")
         temperature = 24
         high = 27
         low = 15
@@ -152,12 +155,14 @@ final class WeatherService: NSObject, ObservableObject, CLLocationManagerDelegat
         guard let location = locations.last else { return }
         CLGeocoder().reverseGeocodeLocation(location) { placemarks, _ in
             let name = placemarks?.first?.locality ?? placemarks?.first?.administrativeArea ?? "Here"
+            let country = placemarks?.first?.isoCountryCode
             let coordinate = location.coordinate
             DispatchQueue.main.async {
                 MainActor.assumeIsolated {
-                    let new = Place(name: name, lat: coordinate.latitude, lon: coordinate.longitude)
-                    // Only switch when we moved more than a few km.
-                    if let old = self.place, abs(old.lat - new.lat) < 0.05, abs(old.lon - new.lon) < 0.05 {
+                    let new = Place(name: name, lat: coordinate.latitude, lon: coordinate.longitude, country: country)
+                    // Only switch when we moved more than a few km (or the saved place lacks its country).
+                    if let old = self.place, abs(old.lat - new.lat) < 0.05, abs(old.lon - new.lon) < 0.05,
+                       old.country != nil || country == nil {
                         self.fetch()
                     } else {
                         self.use(new)

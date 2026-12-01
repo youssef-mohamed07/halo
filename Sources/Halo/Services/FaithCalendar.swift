@@ -19,8 +19,16 @@ enum FaithCalendar {
 
     // MARK: Dates
 
+    static let hijriOffsetKey = "halo.hijri.offset"
+
+    /// Today shifted by the Hijri adjustment (-2…+2 days), for local moon sighting.
+    private static func hijriShifted(_ date: Date) -> Date {
+        let days = UserDefaults.standard.integer(forKey: hijriOffsetKey)
+        return Calendar.current.date(byAdding: .day, value: days, to: date) ?? date
+    }
+
     static func hijriDate(_ date: Date = Date(), arabic: Bool = true) -> String {
-        format(date, calendar: .islamicUmmAlQura, arabic: arabic) + (arabic ? " هـ" : " AH")
+        format(hijriShifted(date), calendar: .islamicUmmAlQura, arabic: arabic) + (arabic ? " هـ" : " AH")
     }
 
     static func copticDate(_ date: Date = Date(), arabic: Bool = true) -> String {
@@ -50,7 +58,8 @@ enum FaithCalendar {
     static func islamicOccasion(_ date: Date = Date()) -> Occasion? {
         var hijri = Calendar(identifier: .islamicUmmAlQura)
         hijri.timeZone = .current
-        let c = hijri.dateComponents([.month, .day], from: date)
+        let shifted = hijriShifted(date)
+        let c = hijri.dateComponents([.month, .day], from: shifted)
         if c.month == 9, let day = c.day {
             return Occasion(title: "Ramadan · day \(day)", arabic: "رمضان · اليوم \(day)", detail: "", isOngoing: true)
         }
@@ -61,7 +70,8 @@ enum FaithCalendar {
             (1, 1, "Islamic New Year", "رأس السنة الهجرية"),
             (3, 12, "Mawlid", "المولد النبوي"),
         ]
-        let today = Calendar.current.startOfDay(for: date)
+        // Counted in the adjusted calendar; the number of days until is the same either way.
+        let today = Calendar.current.startOfDay(for: shifted)
         let upcoming = events.compactMap { month, day, title, arabic -> (Date, String, String)? in
             let match = DateComponents(month: month, day: day)
             if c.month == month && c.day == day { return (today, title, arabic) }
@@ -69,7 +79,7 @@ enum FaithCalendar {
             return (next, title, arabic)
         }
         guard let soonest = upcoming.min(by: { $0.0 < $1.0 }) else { return nil }
-        let n = days(from: date, to: soonest.0)
+        let n = days(from: shifted, to: soonest.0)
         return Occasion(title: soonest.1, arabic: soonest.2, detail: inDays(n), isOngoing: n == 0)
     }
 

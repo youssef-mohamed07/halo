@@ -60,13 +60,18 @@ final class CalendarStore: ObservableObject {
     }
 
     func requestAccess() {
-        store.requestFullAccessToEvents { [weak self] granted, _ in
+        let done: EKEventStoreRequestAccessCompletionHandler = { [weak self] granted, _ in
             DispatchQueue.main.async {
                 MainActor.assumeIsolated {
                     self?.access = granted ? .granted : .denied
                     if granted { self?.reload() }
                 }
             }
+        }
+        if #available(macOS 14, *) {
+            store.requestFullAccessToEvents(completion: done)
+        } else {
+            store.requestAccess(to: .event, completion: done)
         }
     }
 

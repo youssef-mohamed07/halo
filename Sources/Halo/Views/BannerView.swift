@@ -8,7 +8,7 @@ struct BannerView: View {
 
     var body: some View {
         VStack(spacing: 0) {
-            Color.clear.frame(height: vm.notchSize.height)
+            Color.clear.frame(height: vm.designNotch.height)
             content
                 .padding(.horizontal, 22)
                 .padding(.top, 8)
@@ -120,7 +120,7 @@ struct MeetingBanner: View {
                 Label("Up next", systemImage: "bell.badge.fill")
                     .font(.system(size: 11, weight: .bold))
                     .foregroundStyle(.orange)
-                    .symbolEffect(.wiggle, options: .repeat(2))
+                    .symbolWiggle()
                 Text(event.title)
                     .font(.system(size: 16, weight: .heavy, design: .rounded))
                     .lineLimit(1)

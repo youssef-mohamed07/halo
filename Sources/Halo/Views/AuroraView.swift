@@ -8,7 +8,14 @@ struct AuroraView: View {
         TimelineView(.animation(minimumInterval: 1.0 / 30)) { context in
             let t = context.date.timeIntervalSinceReferenceDate
             ZStack {
-                MeshGradient(width: 3, height: 3, points: Self.points(t), colors: colors, smoothsColors: true)
+                if #available(macOS 15, *) {
+                    MeshGradient(width: 3, height: 3, points: Self.points(t), colors: colors, smoothsColors: true)
+                } else {
+                    // Before macOS 15: a drifting diagonal gradient under the orbs.
+                    LinearGradient(colors: [colors[safe: 0], colors[safe: 4], colors[safe: 8]],
+                                   startPoint: UnitPoint(x: 0.5 + 0.5 * sin(t * 0.2), y: 0),
+                                   endPoint: UnitPoint(x: 0.5 - 0.5 * sin(t * 0.2), y: 1))
+                }
                 Orbs(colors: colors, t: t)
             }
         }

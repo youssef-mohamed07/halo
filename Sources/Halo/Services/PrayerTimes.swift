@@ -1,3 +1,4 @@
+import AppKit
 import Foundation
 
 /// What the Today tab shows for daily prayer. Nothing is assumed: the user picks.
@@ -16,7 +17,7 @@ enum Faith: String, CaseIterable, Identifiable {
 }
 
 enum PrayerMethod: String, CaseIterable, Identifiable {
-    case egypt, mwl, ummAlQura, isna, karachi, dubai
+    case egypt, mwl, ummAlQura, isna, karachi, dubai, kuwait, qatar, singapore, turkey, france, tehran
 
     var id: String { rawValue }
 
@@ -28,17 +29,25 @@ enum PrayerMethod: String, CaseIterable, Identifiable {
         case .isna: return "ISNA (North America)"
         case .karachi: return "Karachi"
         case .dubai: return "Dubai"
+        case .kuwait: return "Kuwait"
+        case .qatar: return "Qatar"
+        case .singapore: return "Singapore · Malaysia · Indonesia"
+        case .turkey: return "Diyanet (Turkey)"
+        case .france: return "UOIF (France)"
+        case .tehran: return "Tehran"
         }
     }
 
     var fajrAngle: Double {
         switch self {
         case .egypt: return 19.5
-        case .mwl: return 18
+        case .mwl, .karachi, .kuwait, .qatar, .turkey: return 18
         case .ummAlQura: return 18.5
         case .isna: return 15
-        case .karachi: return 18
         case .dubai: return 18.2
+        case .singapore: return 20
+        case .france: return 12
+        case .tehran: return 17.7
         }
     }
 
@@ -46,11 +55,36 @@ enum PrayerMethod: String, CaseIterable, Identifiable {
     var isha: (angle: Double?, minutes: Double?) {
         switch self {
         case .egypt: return (17.5, nil)
-        case .mwl: return (17, nil)
-        case .ummAlQura: return (nil, 90)
+        case .mwl, .turkey: return (17, nil)
+        case .ummAlQura, .qatar: return (nil, 90)
         case .isna: return (15, nil)
         case .karachi: return (18, nil)
         case .dubai: return (18.2, nil)
+        case .kuwait: return (17.5, nil)
+        case .singapore: return (18, nil)
+        case .france: return (12, nil)
+        case .tehran: return (14, nil)
+        }
+    }
+
+    /// Maghrib by sun angle (Tehran) instead of sunset.
+    var maghribAngle: Double? { self == .tehran ? 4.5 : nil }
+
+    /// The method mosques use in a country (ISO code), Muslim World League elsewhere.
+    static func recommended(forCountry code: String?) -> PrayerMethod {
+        switch code?.uppercased() {
+        case "EG", "SD", "LY", "SY", "LB", "IQ", "PS", "JO": return .egypt
+        case "SA", "YE", "BH", "OM": return .ummAlQura
+        case "AE": return .dubai
+        case "KW": return .kuwait
+        case "QA": return .qatar
+        case "US", "CA": return .isna
+        case "PK", "IN", "BD", "AF": return .karachi
+        case "MY", "SG", "ID", "BN": return .singapore
+        case "TR": return .turkey
+        case "FR": return .france
+        case "IR": return .tehran
+        default: return .mwl
         }
     }
 }
@@ -66,14 +100,21 @@ struct Prayer: Identifiable, Equatable {
     var id: String { name + "\(time.timeIntervalSince1970)" }
 }
 
-/// Astronomical prayer times (the PrayTimes.org method), computed on the Mac, no network.
+/// Astronomical prayer times (the PrayTimes.org method, as used by Aladhan and most apps),
+/// computed on the Mac, no network. Checked against Egypt's published Cairo times (within a minute).
 enum PrayerCalculator {
-    static func times(for date: Date, lat: Double, lon: Double, method: PrayerMethod, hanafi: Bool) -> [Prayer] {
-        let cal = Calendar.current
-        let c = cal.dateComponents([.year, .month, .day], from: date)
+    /// Minutes added to each prayer, by name ("Fajr": 2), to match a local mosque.
+    typealias Offsets = [String: Int]
+
+    static func times(for date: Date, lat: Double, lon: Double, method: PrayerMethod, hanafi: Bool,
+                      offsets: Offsets = [:]) -> [Prayer] {
+        // The local calendar day, always Gregorian (a Mac set to the Hijri calendar would otherwise
+        // give year 1448 to the astronomy).
+        var gregorian = Calendar(identifier: .gregorian)
+        gregorian.timeZone = .current
+        let c = gregorian.dateComponents([.year, .month, .day], from: date)
         guard let y = c.year, let m = c.month, let d = c.day else { return [] }
         let jd = julian(y, m, d) - lon / (15 * 24)
-        let tz = Double(TimeZone.current.secondsFromGMT(for: date)) / 3600
 
         func sun(_ t: Double) -> (decl: Double, eqt: Double) {
             let days = jd + t - 2451545.0
@@ -85,42 +126,57 @@ enum PrayerCalculator {
             return (dasin(dsin(e) * dsin(l)), q / 15 - ra)
         }
         func midDay(_ t: Double) -> Double { fixHour(12 - sun(t).eqt) }
-        func angleTime(_ angle: Double, _ t: Double, before: Bool) -> Double {
+        /// nil when the sun never gets that low (summer nights far north).
+        func angleTime(_ angle: Double, _ t: Double, before: Bool) -> Double? {
             let decl = sun(t).decl
             let x = (-dsin(angle) - dsin(decl) * dsin(lat)) / (dcos(decl) * dcos(lat))
-            let h = dacos(min(max(x, -1), 1)) / 15
+            guard x >= -1, x <= 1 else { return nil }
+            let h = dacos(x) / 15
             return midDay(t) + (before ? -h : h)
         }
-        func asrTime(_ factor: Double, _ t: Double) -> Double {
+        func asrTime(_ factor: Double, _ t: Double) -> Double? {
             let decl = sun(t).decl
             return angleTime(-dacot(factor + dtan(abs(lat - decl))), t, before: false)
         }
 
-        let fajr = angleTime(method.fajrAngle, 5 / 24, before: true)
-        let sunrise = angleTime(0.833, 6 / 24, before: true)
         let dhuhr = midDay(12 / 24)
-        let asr = asrTime(hanafi ? 2 : 1, 13 / 24)
-        let maghrib = angleTime(0.833, 18 / 24, before: false)
-        let isha: Double
+        guard let sunrise = angleTime(0.833, 6 / 24, before: true),
+              let sunset = angleTime(0.833, 18 / 24, before: false) else { return [] } // polar day or night
+        let asr = asrTime(hanafi ? 2 : 1, 13 / 24) ?? (dhuhr + sunset) / 2
+        let maghrib = method.maghribAngle.flatMap { angleTime($0, 18 / 24, before: false) } ?? sunset
+
+        // Far from the equator the sun may not reach Fajr/Isha depth (or only very late):
+        // then no more than a part of the night, by the angle (the "angle-based" rule).
+        let night = 24 - (sunset - sunrise)
+        var fajr = angleTime(method.fajrAngle, 5 / 24, before: true) ?? .nan
+        let fajrLimit = method.fajrAngle / 60 * night
+        if fajr.isNaN || sunrise - fajr > fajrLimit { fajr = sunrise - fajrLimit }
+        var isha: Double
         if let minutes = method.isha.minutes {
             isha = maghrib + minutes / 60
         } else {
-            isha = angleTime(method.isha.angle ?? 17, 18 / 24, before: false)
+            let angle = method.isha.angle ?? 17
+            isha = angleTime(angle, 18 / 24, before: false) ?? .nan
+            let ishaLimit = angle / 60 * night
+            if isha.isNaN || isha - sunset > ishaLimit { isha = sunset + ishaLimit }
         }
 
-        let start = cal.startOfDay(for: date)
-        func at(_ hours: Double) -> Date {
-            let local = hours + tz - lon / 15
-            let minutes = (local * 60).rounded()
-            return start.addingTimeInterval(minutes * 60)
+        // Hours of the day in UTC from the local date's midnight UTC: no time zone or DST arithmetic.
+        var utc = Calendar(identifier: .gregorian)
+        utc.timeZone = TimeZone(identifier: "UTC") ?? .current
+        guard let midnightUTC = utc.date(from: DateComponents(year: y, month: m, day: d)) else { return [] }
+        func at(_ hours: Double, _ name: String) -> Date {
+            let seconds = (hours - lon / 15) * 3600 + Double(offsets[name] ?? 0) * 60
+            let exact = midnightUTC.addingTimeInterval(seconds)
+            return Date(timeIntervalSince1970: (exact.timeIntervalSince1970 / 60).rounded() * 60)
         }
         return [
-            Prayer(name: "Fajr", arabic: "الفجر", time: at(fajr), isPrayer: true),
-            Prayer(name: "Sunrise", arabic: "الشروق", time: at(sunrise), isPrayer: false),
-            Prayer(name: "Dhuhr", arabic: "الظهر", time: at(dhuhr), isPrayer: true),
-            Prayer(name: "Asr", arabic: "العصر", time: at(asr), isPrayer: true),
-            Prayer(name: "Maghrib", arabic: "المغرب", time: at(maghrib), isPrayer: true),
-            Prayer(name: "Isha", arabic: "العشاء", time: at(isha), isPrayer: true),
+            Prayer(name: "Fajr", arabic: "الفجر", time: at(fajr, "Fajr"), isPrayer: true),
+            Prayer(name: "Sunrise", arabic: "الشروق", time: at(sunrise, "Sunrise"), isPrayer: false),
+            Prayer(name: "Dhuhr", arabic: "الظهر", time: at(dhuhr, "Dhuhr"), isPrayer: true),
+            Prayer(name: "Asr", arabic: "العصر", time: at(asr, "Asr"), isPrayer: true),
+            Prayer(name: "Maghrib", arabic: "المغرب", time: at(maghrib, "Maghrib"), isPrayer: true),
+            Prayer(name: "Isha", arabic: "العشاء", time: at(isha, "Isha"), isPrayer: true),
         ]
     }
 
@@ -180,14 +236,25 @@ enum PrayerCalculator {
 
 @MainActor
 final class PrayerStore: ObservableObject {
+    static let adjustable = ["Fajr", "Sunrise", "Dhuhr", "Asr", "Maghrib", "Isha"]
+
     @Published private(set) var today: [Prayer] = []
     @Published private(set) var tomorrowFajr: Prayer?
     @Published private(set) var hasLocation = false
+    @Published private(set) var placeName: String?
+    /// The method by country (true by default) or the one picked in the menu.
+    @Published var automaticMethod: Bool {
+        didSet { UserDefaults.standard.set(automaticMethod, forKey: "halo.prayer.auto"); recompute() }
+    }
     @Published var method: PrayerMethod {
         didSet { UserDefaults.standard.set(method.rawValue, forKey: "halo.prayer.method"); recompute() }
     }
     @Published var hanafi: Bool {
         didSet { UserDefaults.standard.set(hanafi, forKey: "halo.prayer.hanafi"); recompute() }
+    }
+    /// Minutes added per prayer, to match the local mosque.
+    @Published var offsets: PrayerCalculator.Offsets {
+        didSet { UserDefaults.standard.set(offsets, forKey: "halo.prayer.offsets"); recompute() }
     }
     @Published var alertsEnabled: Bool {
         didSet { UserDefaults.standard.set(alertsEnabled, forKey: "halo.prayer.alerts") }
@@ -201,27 +268,48 @@ final class PrayerStore: ObservableObject {
     @Published var verseInArabic: Bool {
         didSet { UserDefaults.standard.set(verseInArabic, forKey: "halo.verse.arabic") }
     }
+    /// Days added to the Umm al-Qura Hijri date, where the month starts by local sighting.
+    @Published var hijriOffset: Int {
+        didSet { UserDefaults.standard.set(hijriOffset, forKey: FaithCalendar.hijriOffsetKey) }
+    }
 
     var onPrayerTime: ((Prayer) -> Void)?
 
     private var location: (lat: Double, lon: Double)?
+    private var country: String?
     private var lastCheck = Date()
     private var timer: Timer?
 
     init() {
         let d = UserDefaults.standard
         method = PrayerMethod(rawValue: d.string(forKey: "halo.prayer.method") ?? "") ?? .egypt
+        automaticMethod = d.object(forKey: "halo.prayer.auto") as? Bool ?? true
         hanafi = d.bool(forKey: "halo.prayer.hanafi")
+        offsets = d.dictionary(forKey: "halo.prayer.offsets") as? PrayerCalculator.Offsets ?? [:]
         alertsEnabled = d.object(forKey: "halo.prayer.alerts") as? Bool ?? true
         faith = Faith(rawValue: d.string(forKey: "halo.faith") ?? "") ?? .none
         faithChosen = d.bool(forKey: "halo.faith.chosen")
         verseInArabic = d.object(forKey: "halo.verse.arabic") as? Bool
             ?? (Locale.preferredLanguages.first?.hasPrefix("ar") ?? false)
+        hijriOffset = d.integer(forKey: FaithCalendar.hijriOffsetKey)
         let t = Timer(timeInterval: 20, repeats: true) { [weak self] _ in
             MainActor.assumeIsolated { self?.check() }
         }
         RunLoop.main.add(t, forMode: .common)
         timer = t
+
+        // After sleep, a trip or a time zone change: today's times again, without late alerts.
+        let refresh: (Notification) -> Void = { [weak self] _ in
+            MainActor.assumeIsolated {
+                NSTimeZone.resetSystemTimeZone()
+                self?.lastCheck = Date()
+                self?.recompute()
+            }
+        }
+        NSWorkspace.shared.notificationCenter.addObserver(forName: NSWorkspace.didWakeNotification, object: nil,
+                                                          queue: .main, using: refresh)
+        NotificationCenter.default.addObserver(forName: .NSSystemTimeZoneDidChange, object: nil, queue: .main, using: refresh)
+        NotificationCenter.default.addObserver(forName: .NSCalendarDayChanged, object: nil, queue: .main, using: refresh)
         recompute()
     }
 
@@ -237,10 +325,31 @@ final class PrayerStore: ObservableObject {
         self.faith = faith
     }
 
-    func update(lat: Double, lon: Double) {
+    func update(lat: Double, lon: Double, country: String? = nil, name: String? = nil) {
         location = (lat, lon)
+        self.country = country
+        placeName = name
         hasLocation = true
         recompute()
+    }
+
+    /// The method mosques use where you are: by the place's country, else the Mac's region.
+    var recommendedMethod: PrayerMethod { PrayerMethod.recommended(forCountry: country ?? Self.regionCode) }
+
+    /// The method actually used.
+    var effectiveMethod: PrayerMethod { automaticMethod ? recommendedMethod : method }
+
+    private static var regionCode: String? {
+        if #available(macOS 13, *) { return Locale.current.region?.identifier }
+        return Locale.current.regionCode
+    }
+
+    func offset(for name: String) -> Int { offsets[name] ?? 0 }
+
+    func setOffset(_ minutes: Int, for name: String) {
+        var new = offsets
+        new[name] = minutes == 0 ? nil : minutes
+        offsets = new
     }
 
     var next: Prayer? {
@@ -250,7 +359,8 @@ final class PrayerStore: ObservableObject {
     /// Islamic times for today, used for Ramadan (imsak / iftar) whatever list is shown.
     var islamicToday: [Prayer] {
         guard let location else { return [] }
-        return PrayerCalculator.times(for: Date(), lat: location.lat, lon: location.lon, method: method, hanafi: hanafi)
+        return PrayerCalculator.times(for: Date(), lat: location.lat, lon: location.lon, method: effectiveMethod,
+                                      hanafi: hanafi, offsets: offsets)
     }
 
     private func recompute() {
@@ -263,9 +373,11 @@ final class PrayerStore: ObservableObject {
                 tomorrowFajr = nil
                 return
             }
-            today = PrayerCalculator.times(for: now, lat: location.lat, lon: location.lon, method: method, hanafi: hanafi)
-            tomorrowFajr = PrayerCalculator.times(for: tomorrow, lat: location.lat, lon: location.lon,
-                                                  method: method, hanafi: hanafi).first
+            let m = effectiveMethod
+            today = PrayerCalculator.times(for: now, lat: location.lat, lon: location.lon, method: m,
+                                           hanafi: hanafi, offsets: offsets)
+            tomorrowFajr = PrayerCalculator.times(for: tomorrow, lat: location.lat, lon: location.lon, method: m,
+                                                  hanafi: hanafi, offsets: offsets).first
         case .christianity:
             today = PrayerCalculator.agpeya(for: now, lat: location?.lat, lon: location?.lon)
             tomorrowFajr = PrayerCalculator.agpeya(for: tomorrow, lat: location?.lat, lon: location?.lon).first
@@ -280,8 +392,10 @@ final class PrayerStore: ObservableObject {
         if let first = today.first, !Calendar.current.isDate(first.time, inSameDayAs: now) { recompute() }
         defer { lastCheck = now }
         guard alertsEnabled, faith != .none else { return }
-        // No alert at midnight: nobody wants the notch to light up while asleep.
-        for prayer in today where prayer.isPrayer && prayer.name != "Midnight" && prayer.time > lastCheck && prayer.time <= now {
+        // Only right at the time: after sleep, missed prayers don't all pop up late.
+        // No alert at midnight either: nobody wants the notch to light up while asleep.
+        for prayer in today where prayer.isPrayer && prayer.name != "Midnight"
+            && prayer.time > lastCheck && prayer.time <= now && now.timeIntervalSince(prayer.time) < 120 {
             onPrayerTime?(prayer)
         }
     }

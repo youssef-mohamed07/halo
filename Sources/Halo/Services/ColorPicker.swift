@@ -31,9 +31,12 @@ final class ColorPicker: ObservableObject {
 
     func start() {
         guard !isPicking else { return }
-        guard CGPreflightScreenCaptureAccess() else {
-            // No Screen Recording permission yet: ask once, and use the system loupe meanwhile.
-            CGRequestScreenCaptureAccess()
+        // The live loupe needs macOS 15.2 (one-call screen capture) and Screen Recording.
+        var canLoupe = false
+        if #available(macOS 15.2, *) { canLoupe = CGPreflightScreenCaptureAccess() }
+        guard canLoupe else {
+            // No permission yet: ask once, and use the system loupe meanwhile (always, before macOS 15.2).
+            if #available(macOS 15.2, *) { CGRequestScreenCaptureAccess() }
             NSColorSampler().show { [weak self] color in
                 MainActor.assumeIsolated {
                     guard let self, let color else { return }
@@ -55,7 +58,7 @@ final class ColorPicker: ObservableObject {
             overlays.append(overlay)
         }
         let under = overlays.first { NSMouseInRect(NSEvent.mouseLocation, $0.frame, false) } ?? overlays.first
-        NSApp.activate()
+        NSApp.activateHalo()
         under?.makeKey()
         NSCursor.crosshair.push()
 
@@ -141,7 +144,8 @@ final class ColorPicker: ObservableObject {
         let rect = CGRect(x: floor(point.x) - floor(side / 2), y: floor(mainHeight - point.y) - floor(side / 2),
                           width: side, height: side)
         Task { [weak self] in
-            let image = try? await SCScreenshotManager.captureImage(in: rect)
+            var image: CGImage?
+            if #available(macOS 15.2, *) { image = try? await SCScreenshotManager.captureImage(in: rect) }
             guard let self else { return }
             self.sampling = false
             if self.isPicking, let image {

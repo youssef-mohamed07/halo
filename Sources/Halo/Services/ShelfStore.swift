@@ -59,7 +59,7 @@ final class ShelfStore: ObservableObject {
 
     func airDrop() {
         guard !items.isEmpty, let service = NSSharingService(named: .sendViaAirDrop) else { return }
-        NSApp.activate()
+        NSApp.activateHalo()
         service.perform(withItems: items)
     }
 
