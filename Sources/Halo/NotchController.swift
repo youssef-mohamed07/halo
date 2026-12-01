@@ -230,6 +230,8 @@ final class NotchController {
             vm.showBanner(.prayer(Prayer(name: "Maghrib", arabic: "المغرب", time: Date(), isPrayer: true)), duration: 8)
         case "demo-hud":
             vm.showHUD(.volume, value: 0.62, muted: false)
+        case "demo-hud-max":
+            vm.showHUD(.volume, value: 1, muted: false)
         case "demo-notice":
             vm.showNotice(appName: "Messages", appURL: URL(fileURLWithPath: "/System/Applications/Messages.app"), count: 3)
         case "pick":

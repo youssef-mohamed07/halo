@@ -185,7 +185,7 @@ For development, you can open a tab or preview a card from the terminal:
 
 ```bash
 ./scripts/notch.sh system        # any tab: home, system, controls, capture, calendar, shelf, clipboard, timer, notes
-./scripts/notch.sh demo-device   # demo-meeting, demo-prayer, demo-prayer-christian, demo-hud, demo-notice, demo-color
+./scripts/notch.sh demo-device   # demo-meeting, demo-prayer, demo-prayer-christian, demo-hud, demo-hud-max, demo-notice, demo-color
 ./scripts/notch.sh faith-reset   # show the faith chooser again (faith-islam, faith-christian, faith-none)
 ```
 

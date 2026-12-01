@@ -211,7 +211,9 @@ struct CollapsedNotchContent: View {
                     Text("\(Int(((hud.muted ? 0 : hud.value) * 100).rounded()))")
                         .font(.system(size: 10.5, weight: .bold, design: .rounded).monospacedDigit())
                         .foregroundStyle(.white.opacity(0.85))
-                        .frame(width: 22, alignment: .trailing)
+                        .lineLimit(1)
+                        .fixedSize()
+                        .frame(width: 26, alignment: .trailing)
                         .contentTransition(.numericText())
                 }
                 .animation(.spring(response: 0.25, dampingFraction: 0.85), value: hud.value)
