@@ -392,15 +392,21 @@ struct ClipThumbnail: View {
     private static func thumbnail(_ url: URL?) async -> NSImage? {
         guard let url else { return nil }
         if let hit = cache.object(forKey: url as NSURL) { return hit }
-        let made: NSImage? = await Task.detached(priority: .utility) {
+        // Made off the main thread; NSImage only counts as Sendable from macOS 14, hence the box.
+        let made = await Task.detached(priority: .utility) { () -> ImageBox in
             guard let source = CGImageSourceCreateWithURL(url as CFURL, nil),
                   let cg = CGImageSourceCreateThumbnailAtIndex(source, 0, [
                       kCGImageSourceCreateThumbnailFromImageAlways: true,
                       kCGImageSourceThumbnailMaxPixelSize: 96,
-                  ] as CFDictionary) else { return nil }
-            return NSImage(cgImage: cg, size: NSSize(width: cg.width, height: cg.height))
-        }.value
+                  ] as CFDictionary) else { return ImageBox(image: nil) }
+            return ImageBox(image: NSImage(cgImage: cg, size: NSSize(width: cg.width, height: cg.height)))
+        }.value.image
         if let made { cache.setObject(made, forKey: url as NSURL) }
         return made
     }
+}
+
+/// Hands a freshly made image from a background task to the main thread (nothing else touches it).
+private struct ImageBox: @unchecked Sendable {
+    let image: NSImage?
 }

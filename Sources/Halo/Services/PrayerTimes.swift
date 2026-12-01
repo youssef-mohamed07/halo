@@ -299,7 +299,7 @@ final class PrayerStore: ObservableObject {
         timer = t
 
         // After sleep, a trip or a time zone change: today's times again, without late alerts.
-        let refresh: (Notification) -> Void = { [weak self] _ in
+        let refresh: @Sendable (Notification) -> Void = { [weak self] _ in
             MainActor.assumeIsolated {
                 NSTimeZone.resetSystemTimeZone()
                 self?.lastCheck = Date()
@@ -339,10 +339,7 @@ final class PrayerStore: ObservableObject {
     /// The method actually used.
     var effectiveMethod: PrayerMethod { automaticMethod ? recommendedMethod : method }
 
-    private static var regionCode: String? {
-        if #available(macOS 13, *) { return Locale.current.region?.identifier }
-        return Locale.current.regionCode
-    }
+    private static var regionCode: String? { Locale.current.region?.identifier }
 
     func offset(for name: String) -> Int { offsets[name] ?? 0 }
 

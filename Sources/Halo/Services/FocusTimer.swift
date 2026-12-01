@@ -11,8 +11,8 @@ final class FocusTimer: ObservableObject {
         let isToday: Bool
     }
 
-    static let shortcutOn = "Halo Focus On"
-    static let shortcutOff = "Halo Focus Off"
+    nonisolated static let shortcutOn = "Halo Focus On"
+    nonisolated static let shortcutOff = "Halo Focus Off"
 
     @Published private(set) var state: State = .idle
     @Published private(set) var duration: TimeInterval

@@ -60,7 +60,7 @@ final class CalendarStore: ObservableObject {
     }
 
     func requestAccess() {
-        let done: EKEventStoreRequestAccessCompletionHandler = { [weak self] granted, _ in
+        let done: @Sendable (Bool, Error?) -> Void = { [weak self] granted, _ in
             DispatchQueue.main.async {
                 MainActor.assumeIsolated {
                     self?.access = granted ? .granted : .denied

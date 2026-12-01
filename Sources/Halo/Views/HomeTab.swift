@@ -197,7 +197,7 @@ struct WeatherBlock: View {
 
     var body: some View {
         switch weather.status {
-        case .needsCity, .failed where weather.temperature == nil:
+        case let status where status == .needsCity || (status == .failed && weather.temperature == nil):
             VStack(alignment: .leading, spacing: 5) {
                 Text("Weather for…").font(.system(size: 10.5, weight: .semibold)).foregroundStyle(.white.opacity(0.6))
                 TextField("Your city", text: $city)

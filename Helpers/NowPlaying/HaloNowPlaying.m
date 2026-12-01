@@ -199,7 +199,7 @@ static void listenToStdin(void) {
 
 /// Called from perl (as an XSUB, whose two arguments are ignored). Never returns.
 __attribute__((visibility("default")))
-void halo_now_playing(void *unused1, void *unused2) {
+void halo_now_playing(__unused void *unused1, __unused void *unused2) {
     @autoreleasepool {
         void *mr = dlopen("/System/Library/PrivateFrameworks/MediaRemote.framework/MediaRemote", RTLD_NOW);
         if (!mr) {
@@ -236,7 +236,7 @@ void halo_now_playing(void *unused1, void *unused2) {
             CFStringRef *constant = (CFStringRef *)dlsym(mr, literal.UTF8String);
             NSString *name = constant && *constant ? (__bridge NSString *)*constant : literal;
             [NSNotificationCenter.defaultCenter addObserverForName:name object:nil queue:nil
-                                                        usingBlock:^(NSNotification *note) {
+                                                        usingBlock:^(__unused NSNotification *note) {
                 dispatch_async(queue, ^{ scheduleEmit(); });
             }];
         }

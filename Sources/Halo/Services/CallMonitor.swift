@@ -99,7 +99,7 @@ final class CallMonitor: ObservableObject {
                                    mElement: kAudioObjectPropertyElementMain)
     }
 
-    private static func read<T>(_ object: AudioObjectID, _ selector: AudioObjectPropertySelector, _ fallback: T) -> T {
+    private static func read<T: BitwiseCopyable>(_ object: AudioObjectID, _ selector: AudioObjectPropertySelector, _ fallback: T) -> T {
         var addr = address(selector)
         var value = fallback
         var size = UInt32(MemoryLayout<T>.size)
