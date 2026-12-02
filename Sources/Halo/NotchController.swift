@@ -10,6 +10,10 @@ enum NotchGeometry {
     }
 
     /// Size of the hardware notch. Screens without one get a virtual notch of menu-bar height.
+    static func displayID(of screen: NSScreen) -> CGDirectDisplayID {
+        (screen.deviceDescription[NSDeviceDescriptionKey("NSScreenNumber")] as? NSNumber)?.uint32Value ?? 0
+    }
+
     static func notchSize(for screen: NSScreen) -> CGSize {
         if screen.safeAreaInsets.top > 0,
            let left = screen.auxiliaryTopLeftArea,
@@ -34,11 +38,27 @@ final class NotchHostingView<Content: View>: NSHostingView<Content> {
     override func acceptsFirstMouse(for event: NSEvent?) -> Bool { true }
 }
 
+/// Halo's window on one display.
+@MainActor
+final class NotchWindow {
+    let displayID: CGDirectDisplayID
+    var screen: NSScreen
+    var notchSize: CGSize
+    let panel: NotchPanel
+
+    init(screen: NSScreen, panel: NotchPanel) {
+        self.displayID = NotchGeometry.displayID(of: screen)
+        self.screen = screen
+        self.notchSize = NotchGeometry.notchSize(for: screen)
+        self.panel = panel
+    }
+}
+
 @MainActor
 final class NotchController {
     let vm: NotchViewModel
-    private var screen: NSScreen
-    private var panel: NotchPanel!
+    /// One window per connected display, all showing the same view model.
+    private var windows: [NotchWindow] = []
     private var ticker: Timer?
     private var openWork: DispatchWorkItem?
     private var closeWork: DispatchWorkItem?
@@ -54,12 +74,18 @@ final class NotchController {
     private let windowSize = CGSize(width: 940, height: 380)
 
     init() {
-        screen = NotchGeometry.notchScreen()
+        let screen = NotchGeometry.notchScreen()
         vm = NotchViewModel(notchSize: NotchGeometry.notchSize(for: screen))
+        vm.activeDisplay = NotchGeometry.displayID(of: screen)
+    }
+
+    /// The window that opens and shows banners.
+    private var active: NotchWindow? {
+        windows.first { $0.displayID == vm.activeDisplay } ?? windows.first
     }
 
     func start() {
-        buildPanel()
+        syncWindows()
 
         let ticker = Timer(timeInterval: 1.0 / 30, repeats: true) { [weak self] _ in
             MainActor.assumeIsolated { self?.tick() }
@@ -69,7 +95,7 @@ final class NotchController {
 
         let nc = NotificationCenter.default
         nc.addObserver(forName: NSApplication.didChangeScreenParametersNotification, object: nil, queue: .main) { [weak self] _ in
-            MainActor.assumeIsolated { self?.relayout() }
+            MainActor.assumeIsolated { self?.syncWindows() }
         }
         nc.addObserver(forName: NSMenu.didBeginTrackingNotification, object: nil, queue: .main) { [weak self] _ in
             MainActor.assumeIsolated { self?.menuTracking = true }
@@ -105,11 +131,11 @@ final class NotchController {
         vm.capture.willCapture = { [weak self] in
             guard let self else { return }
             self.close()
-            self.panel.sharingType = .none
+            self.setSharing(.none)
         }
         vm.capture.didCapture = { [weak self] url in
             guard let self else { return }
-            self.panel.sharingType = .readOnly
+            self.setSharing(.readOnly)
             guard let url else { return }
             if self.vm.capture.addToShelf { self.vm.shelf.add(url) }
             self.peek(tab: .capture, seconds: 4)
@@ -130,7 +156,7 @@ final class NotchController {
 
         // Halo's window is a bit bigger than the notch; clicks on its transparent edges count as outside too.
         if let m = NSEvent.addLocalMonitorForEvents(matching: [.leftMouseDown, .rightMouseDown], handler: { [weak self] event in
-            guard let self, event.window === self.panel else { return event }
+            guard let self, let window = event.window, self.windows.contains(where: { $0.panel === window }) else { return event }
             return self.handleClick(at: NSEvent.mouseLocation) ? nil : event
         }) { monitors.append(m) }
     }
@@ -160,12 +186,17 @@ final class NotchController {
         }
 
         // Banners need clicks; the closed notch must let them through.
-        vm.$banner.sink { [weak self] banner in
-            guard let self else { return }
+        vm.$banner.sink { [weak self] _ in
             DispatchQueue.main.async {
-                MainActor.assumeIsolated { self.panel.ignoresMouseEvents = !(self.vm.isOpen || self.vm.banner != nil) }
+                MainActor.assumeIsolated { self?.updateMouseEvents() }
             }
         }.store(in: &bag)
+
+        // A new banner shows on the display the user is looking at.
+        vm.willShowBanner = { [weak self] in
+            guard let self, let window = self.windowUnderMouse() else { return }
+            self.activate(window)
+        }
 
         vm.hudMonitor.onChange = { [weak self] kind, value, muted in
             self?.vm.showHUD(kind == .volume ? .volume : .brightness, value: value, muted: muted)
@@ -201,12 +232,12 @@ final class NotchController {
         vm.colorPicker.onStart = { [weak self] in
             guard let self else { return }
             self.close()
-            self.panel.sharingType = .none
+            self.setSharing(.none)
             self.vm.showBanner(.colorLive, duration: nil)
         }
         vm.colorPicker.onFinish = { [weak self] color in
             guard let self else { return }
-            self.panel.sharingType = .readOnly
+            self.setSharing(.readOnly)
             if color != nil {
                 self.vm.showBanner(.colorPicked, duration: 7)
             } else {
@@ -279,8 +310,43 @@ final class NotchController {
 
     // MARK: Window
 
-    private func buildPanel() {
-        let p = NotchPanel(contentRect: panelFrame(),
+    /// Adds a window for each new display, drops windows of unplugged ones, and refits the rest.
+    private func syncWindows() {
+        let screens = NSScreen.screens
+        let ids = Set(screens.map(NotchGeometry.displayID(of:)))
+
+        for window in windows where !ids.contains(window.displayID) {
+            window.panel.orderOut(nil)
+            window.panel.close()
+        }
+        windows.removeAll { !ids.contains($0.displayID) }
+
+        for screen in screens {
+            let id = NotchGeometry.displayID(of: screen)
+            if let window = windows.first(where: { $0.displayID == id }) {
+                window.screen = screen
+                window.notchSize = NotchGeometry.notchSize(for: screen)
+                updateContent(of: window)
+                window.panel.setFrame(panelFrame(on: screen), display: true)
+            } else {
+                windows.append(makeWindow(on: screen))
+            }
+        }
+
+        // The active display went away: fall back to the notch screen, closed.
+        if !windows.contains(where: { $0.displayID == vm.activeDisplay }) {
+            close()
+            vm.dismissBanner()
+            let fallback = NotchGeometry.displayID(of: NotchGeometry.notchScreen())
+            if let window = windows.first(where: { $0.displayID == fallback }) ?? windows.first { activate(window) }
+        } else if let active {
+            vm.notchSize = active.notchSize
+        }
+        updateMouseEvents()
+    }
+
+    private func makeWindow(on screen: NSScreen) -> NotchWindow {
+        let p = NotchPanel(contentRect: panelFrame(on: screen),
                            styleMask: [.borderless, .nonactivatingPanel],
                            backing: .buffered,
                            defer: false)
@@ -293,38 +359,73 @@ final class NotchController {
         p.hidesOnDeactivate = false
         p.becomesKeyOnlyIfNeeded = true
         p.ignoresMouseEvents = true
+        p.sharingType = windows.first?.panel.sharingType ?? .readOnly
 
-        let host = NotchHostingView(rootView: NotchView(vm: vm, onBannerTap: { [weak self] banner in
-            self?.openFromBanner(banner)
-        }))
-        host.sizingOptions = []
-        p.contentView = host
-        p.setFrame(panelFrame(), display: true)
+        let window = NotchWindow(screen: screen, panel: p)
+        updateContent(of: window)
+        p.setFrame(panelFrame(on: screen), display: true)
         p.orderFrontRegardless()
-        panel = p
+        return window
     }
 
-    private func panelFrame() -> NSRect {
+    private func updateContent(of window: NotchWindow) {
+        let view = NotchView(vm: vm, displayID: window.displayID, notchSize: window.notchSize,
+                             onBannerTap: { [weak self] banner in self?.openFromBanner(banner) })
+        if let host = window.panel.contentView as? NotchHostingView<NotchView> {
+            host.rootView = view
+        } else {
+            let host = NotchHostingView(rootView: view)
+            host.sizingOptions = []
+            window.panel.contentView = host
+        }
+    }
+
+    private func panelFrame(on screen: NSScreen) -> NSRect {
         let f = screen.frame
         return NSRect(x: f.midX - windowSize.width / 2, y: f.maxY - windowSize.height,
                       width: windowSize.width, height: windowSize.height)
     }
 
-    private func relayout() {
-        screen = NotchGeometry.notchScreen()
-        vm.notchSize = NotchGeometry.notchSize(for: screen)
-        panel.setFrame(panelFrame(), display: true)
+    /// Makes `window` the display that opens and shows banners.
+    private func activate(_ window: NotchWindow) {
+        guard vm.activeDisplay != window.displayID || vm.notchSize != window.notchSize else { return }
+        vm.activeDisplay = window.displayID
+        vm.notchSize = window.notchSize
+        updateMouseEvents()
+    }
+
+    private func windowUnderMouse() -> NotchWindow? {
+        let mouse = NSEvent.mouseLocation
+        return windows.first { NSMouseInRect(mouse, $0.screen.frame, false) }
+    }
+
+    /// Only the active window takes clicks, and only while it is open or showing a banner.
+    private func updateMouseEvents() {
+        let expanded = vm.isOpen || vm.banner != nil
+        for window in windows {
+            window.panel.ignoresMouseEvents = !(expanded && window.displayID == vm.activeDisplay)
+        }
+    }
+
+    private func setSharing(_ type: NSWindow.SharingType) {
+        for window in windows { window.panel.sharingType = type }
     }
 
     /// A rect hanging from the top-center of the screen, extended slightly above the edge.
-    private func topRect(width: CGFloat, height: CGFloat) -> NSRect {
-        let f = screen.frame
+    private func topRect(width: CGFloat, height: CGFloat, on screen: NSScreen? = nil) -> NSRect {
+        guard let f = (screen ?? active?.screen)?.frame else { return .zero }
         return NSRect(x: f.midX - width / 2, y: f.maxY - height, width: width, height: height + 4)
     }
 
-    private func closedRect() -> NSRect {
-        topRect(width: vm.collapsedSize.width + 2 * NotchViewModel.closedTopRadius + 10,
-                height: vm.notchSize.height + 4)
+    private func closedRect(of window: NotchWindow) -> NSRect {
+        topRect(width: vm.collapsedSize(notch: window.notchSize).width + 2 * NotchViewModel.closedTopRadius + 10,
+                height: window.notchSize.height + 4, on: window.screen)
+    }
+
+    /// The window whose closed notch is under the mouse, if any.
+    private func hoveredWindow() -> NotchWindow? {
+        let mouse = NSEvent.mouseLocation
+        return windows.first { closedRect(of: $0).contains(mouse) }
     }
 
     private func bannerRect() -> NSRect? {
@@ -350,13 +451,14 @@ final class NotchController {
         if vm.isOpen {
             let inside = openRect().contains(mouse)
             if inside { enteredSincePin = true }
-            let typing = panel.isKeyWindow
+            let typing = active?.panel.isKeyWindow ?? false
             if inside || menuTracking || vm.isDropTargeted || typing || (pinned && !enteredSincePin) {
                 cancelClose()
             } else {
                 scheduleClose()
             }
-        } else if closedRect().contains(mouse) {
+        } else if let window = hoveredWindow() {
+            activate(window)
             scheduleOpen()
         } else {
             cancelOpen()
@@ -370,7 +472,8 @@ final class NotchController {
             MainActor.assumeIsolated {
                 guard let self else { return }
                 self.openWork = nil
-                guard self.closedRect().contains(NSEvent.mouseLocation) else { return }
+                guard let window = self.hoveredWindow() else { return }
+                self.activate(window)
                 if NSEvent.pressedMouseButtons & 1 != 0 { self.vm.tab = .shelf }
                 self.open()
             }
@@ -407,7 +510,7 @@ final class NotchController {
         if vm.banner != nil && !vm.colorPicker.isPicking { vm.dismissBanner() }
         if vm.capture.isBusy { vm.tab = .capture }
         vm.isOpen = true
-        panel.ignoresMouseEvents = false
+        updateMouseEvents()
     }
 
     func close() {
@@ -416,13 +519,14 @@ final class NotchController {
         pinned = false
         guard vm.isOpen else { return }
         vm.isOpen = false
-        panel.ignoresMouseEvents = vm.banner == nil
-        if panel.isKeyWindow { panel.resignKey() }
+        updateMouseEvents()
+        for window in windows where window.panel.isKeyWindow { window.panel.resignKey() }
     }
 
     /// Opens for a few seconds without the mouse (timer done, hotkey).
     private func peek(tab: NotchTab, seconds: Double) {
         vm.tab = tab
+        if !vm.isOpen, let window = windowUnderMouse() { activate(window) }
         open()
         pinned = true
         enteredSincePin = false
@@ -440,10 +544,11 @@ final class NotchController {
         if vm.isOpen {
             close()
         } else {
+            if let window = windowUnderMouse() { activate(window) }
             open()
             pinned = true
             enteredSincePin = false
-            panel.makeKey()
+            active?.panel.makeKey()
         }
     }
 }

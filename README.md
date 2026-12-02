@@ -114,6 +114,8 @@ It shows the song or video playing, **who you're on a call with** (WhatsApp, Fac
 
 No notch? Halo works on any Mac running macOS 13 Ventura or later, Apple Silicon or Intel: it shows a virtual notch at the top center of the screen.
 
+More than one display? Halo shows on every screen: at the notch on a MacBook, and at the top center of an external display. It opens on the screen you hover, and new cards appear on the screen you're using. Plug in or unplug a display and Halo follows.
+
 ## Permissions
 
 Halo asks for each permission only when you first use the feature that needs it. Everything else works without it.

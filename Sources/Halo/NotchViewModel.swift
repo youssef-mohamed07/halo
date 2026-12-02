@@ -170,7 +170,10 @@ final class NotchViewModel: ObservableObject {
     @Published var isOpen = false
     @Published var tab: NotchTab = .home
     @Published var isDropTargeted = false
+    /// Notch size of the active screen: the one that opens and shows banners.
     @Published var notchSize: CGSize
+    /// The display that opens and shows banners. Every other display shows the closed notch.
+    @Published var activeDisplay: CGDirectDisplayID = 0
     @Published var style: NotchStyle {
         didSet { UserDefaults.standard.set(style.rawValue, forKey: "halo.style") }
     }
@@ -227,6 +230,8 @@ final class NotchViewModel: ObservableObject {
 
     /// Set by the controller while the mouse is over a banner, so it stays.
     var bannerHovered = false
+    /// Called before a new banner is sized, so the controller can move it to the screen the user is on.
+    var willShowBanner: (() -> Void)?
     private var bannerWork: DispatchWorkItem?
     private var hudWork: DispatchWorkItem?
     private var noticeWork: DispatchWorkItem?
@@ -286,8 +291,9 @@ final class NotchViewModel: ObservableObject {
     }
 
     /// Soft colored glow under the closed notch.
-    var glowColor: Color? {
-        guard !isExpanded else { return nil }
+    var glowColor: Color? { isExpanded ? nil : closedGlowColor }
+    /// The glow a closed notch shows, whether or not another display has the notch open.
+    var closedGlowColor: Color? {
         switch activity {
         case .music: return media.accent
         case .notice: return notice?.color
@@ -297,15 +303,19 @@ final class NotchViewModel: ObservableObject {
         }
     }
 
-    var earWidth: CGFloat {
+    var earWidth: CGFloat { earWidth(notch: notchSize) }
+    func earWidth(notch: CGSize) -> CGFloat {
         switch activity {
         case .none: return 0
         case .hud: return 104
-        default: return max(notchSize.height + 18, 52)
+        default: return max(notch.height + 18, 52)
         }
     }
 
-    var collapsedSize: CGSize { CGSize(width: notchSize.width + earWidth * 2, height: notchSize.height) }
+    var collapsedSize: CGSize { collapsedSize(notch: notchSize) }
+    func collapsedSize(notch: CGSize) -> CGSize {
+        CGSize(width: notch.width + earWidth(notch: notch) * 2, height: notch.height)
+    }
     var currentSize: CGSize {
         if isOpen { return openSize }
         if let banner { return banner.size }
@@ -317,6 +327,7 @@ final class NotchViewModel: ObservableObject {
     // MARK: Banners
 
     func showBanner(_ kind: NotchBanner.Kind, duration: TimeInterval?) {
+        if !isOpen && banner == nil { willShowBanner?() }
         let new = NotchBanner(kind: kind, designSize: bannerSize(for: kind), scale: scale)
         banner = new
         bannerWork?.cancel()

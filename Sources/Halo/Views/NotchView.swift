@@ -4,33 +4,42 @@ import UniformTypeIdentifiers
 
 struct NotchView: View {
     @ObservedObject var vm: NotchViewModel
+    /// The display this window sits on, and the size of its notch (real or virtual).
+    var displayID: CGDirectDisplayID
+    var notchSize: CGSize
     var onBannerTap: (NotchBanner) -> Void = { _ in }
 
     var body: some View {
-        let size = vm.currentSize
-        let shape = NotchShape(topRadius: vm.topRadius, bottomRadius: vm.bottomRadius)
+        // Only the active display opens and shows banners; the others keep the closed notch.
+        let active = vm.activeDisplay == displayID
+        let isOpen = active && vm.isOpen
+        let banner = active ? vm.banner : nil
+        let expanded = isOpen || banner != nil
+        let size = isOpen ? vm.openSize : (banner?.size ?? vm.collapsedSize(notch: notchSize))
+        let topRadius = expanded ? NotchViewModel.openTopRadius : NotchViewModel.closedTopRadius
+        let shape = NotchShape(topRadius: topRadius, bottomRadius: expanded ? 34 * vm.scale : 11)
 
         ZStack(alignment: .top) {
-            NotchBackground(vm: vm, shape: shape)
+            NotchBackground(vm: vm, shape: shape, isExpanded: expanded, notchHeight: notchSize.height)
 
-            if vm.isOpen {
+            if isOpen {
                 OpenNotchContent(vm: vm)
                     .frame(width: NotchViewModel.designOpenSize.width, height: NotchViewModel.designOpenSize.height,
                            alignment: .top)
                     .scaleEffect(vm.scale, anchor: .top)
                     .frame(width: vm.openSize.width, height: vm.openSize.height, alignment: .top)
-                    .padding(.horizontal, vm.topRadius)
+                    .padding(.horizontal, topRadius)
                     .transition(.asymmetric(
                         insertion: .opacity
                             .combined(with: .scale(scale: 0.9, anchor: .top))
                             .animation(.spring(response: 0.42, dampingFraction: 0.8).delay(0.06)),
                         removal: .opacity.animation(.easeOut(duration: 0.1))))
-            } else if let banner = vm.banner {
+            } else if let banner {
                 BannerView(vm: vm, banner: banner, onTap: { onBannerTap(banner) })
                     .frame(width: banner.designSize.width, height: banner.designSize.height, alignment: .top)
                     .scaleEffect(banner.scale, anchor: .top)
                     .frame(width: banner.size.width, height: banner.size.height, alignment: .top)
-                    .padding(.horizontal, vm.topRadius)
+                    .padding(.horizontal, topRadius)
                     .id(banner.id)
                     .transition(.asymmetric(
                         insertion: .opacity
@@ -38,24 +47,24 @@ struct NotchView: View {
                             .animation(.spring(response: 0.45, dampingFraction: 0.75).delay(0.05)),
                         removal: .opacity.animation(.easeOut(duration: 0.12))))
             } else {
-                CollapsedNotchContent(vm: vm)
-                    .padding(.horizontal, vm.topRadius)
+                CollapsedNotchContent(vm: vm, notchSize: notchSize)
+                    .padding(.horizontal, topRadius)
                     .transition(.opacity.animation(.easeInOut(duration: 0.2)))
             }
         }
-        .frame(width: size.width + vm.topRadius * 2, height: size.height, alignment: .top)
+        .frame(width: size.width + topRadius * 2, height: size.height, alignment: .top)
         .clipShape(shape)
-        .shadow(color: .black.opacity(vm.isExpanded ? 0.55 : 0), radius: 24, y: 12)
+        .shadow(color: .black.opacity(expanded ? 0.55 : 0), radius: 24, y: 12)
         // Closed: a soft glow in the color of what's going on (song cover, app with a new badge, recording).
-        .shadow(color: (vm.glowColor ?? .clear).opacity(0.8), radius: vm.activity == .notice ? 14 : 9, y: 2)
+        .shadow(color: ((expanded ? nil : vm.closedGlowColor) ?? .clear).opacity(0.8), radius: vm.activity == .notice ? 14 : 9, y: 2)
         .onDrop(of: [UTType.fileURL], isTargeted: $vm.isDropTargeted) { providers in
             vm.shelf.add(providers)
             vm.tab = .shelf
             return true
         }
         .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .top)
-        .animation(.spring(response: 0.44, dampingFraction: 0.78), value: vm.isOpen)
-        .animation(.spring(response: 0.44, dampingFraction: 0.78), value: vm.banner)
+        .animation(.spring(response: 0.44, dampingFraction: 0.78), value: isOpen)
+        .animation(.spring(response: 0.44, dampingFraction: 0.78), value: banner)
         .animation(.spring(response: 0.4, dampingFraction: 0.82), value: vm.activity)
         .environment(\.colorScheme, .dark)
     }
@@ -66,10 +75,12 @@ struct NotchView: View {
 struct NotchBackground: View {
     @ObservedObject var vm: NotchViewModel
     let shape: NotchShape
+    let isExpanded: Bool
+    let notchHeight: CGFloat
 
     var body: some View {
         ZStack(alignment: .top) {
-            if vm.isExpanded && vm.style != .midnight {
+            if isExpanded && vm.style != .midnight {
                 if vm.style == .aurora {
                     // Saturated color under the glass, plus a dark base so it never washes out.
                     Color.black.opacity(0.55)
@@ -86,14 +97,14 @@ struct NotchBackground: View {
                 // Fade to black at the top so the panel grows out of the hardware notch.
                 LinearGradient(colors: [.black, .black.opacity(0.85), .black.opacity(0)],
                                startPoint: .top, endPoint: .bottom)
-                    .frame(height: vm.notchSize.height + 26)
+                    .frame(height: notchHeight + 26)
                 // Light catching the glass edge.
                 shape.stroke(LinearGradient(colors: [.white.opacity(0), .white.opacity(0.08), .white.opacity(0.3)],
                                             startPoint: .top, endPoint: .bottom), lineWidth: 1.2)
             } else {
                 Color.black
             }
-            if vm.isExpanded && vm.isDropTargeted {
+            if isExpanded && vm.isDropTargeted {
                 shape.fill(Color.accentColor.opacity(0.22))
             }
         }
@@ -105,14 +116,16 @@ struct NotchBackground: View {
 
 struct CollapsedNotchContent: View {
     @ObservedObject var vm: NotchViewModel
+    let notchSize: CGSize
 
     var body: some View {
+        let ear = vm.earWidth(notch: notchSize)
         HStack(spacing: 0) {
-            leading.frame(width: vm.earWidth)
-            Color.clear.frame(width: vm.notchSize.width)
-            trailing.frame(width: vm.earWidth)
+            leading.frame(width: ear)
+            Color.clear.frame(width: notchSize.width)
+            trailing.frame(width: ear)
         }
-        .frame(height: vm.notchSize.height)
+        .frame(height: notchSize.height)
     }
 
     @ViewBuilder private var leading: some View {
